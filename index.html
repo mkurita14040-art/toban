@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<title>当直表自動作成</title>
+<meta name="claude:search" content="医師6人の月間当番表を自動作成する編集者用ツール。勤務不可日や入れない枠を避けて公平に割り当て、カレンダー上で手直しし、回数を集計して書き出し、Googleカレンダーに登録する。青い見出しと月間カレンダーの画面。当直表、シフト表、勤務表、duty roster。">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0a0d18);--ink:light-dark(#111,#f1f3fa);--sub:light-dark(#505665,#aab1c5);--zone:light-dark(#eef2ff,#151b30);--line:light-dark(#c9d0e4,#36405f);--blue:light-dark(#1240e0,#8fa8ff);--bad:light-dark(#b3151d,#ff9a9a);--badbg:light-dark(#ffe9e8,#43171c);
+--c0:light-dark(#cfe0ff,#23407a);--c1:light-dark(#ffe08a,#665016);--c2:light-dark(#c9efd3,#1f5534);--c3:light-dark(#ffd0dd,#6b2940);--c4:light-dark(#e2d4ff,#4a3480);--c5:light-dark(#ffd7b5,#6d3f1c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans JP","Hiragino Sans","Yu Gothic",sans-serif;overflow-x:clip}
+header{background:#1240e0;color:#fff;padding:18px max(16px,4vw)}
+.in{max-width:1240px;margin:auto}
+header .in{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center;justify-content:space-between}
+h1{font-size:clamp(24px,3.4vw,34px);line-height:1.15;margin:0}
+h2{font-size:22px;line-height:1.3;margin:0 0 6px}h3{font-size:16px;margin:0 0 6px}
+p{margin:0 0 12px;max-width:44em}small,.sub{font-size:14px;color:var(--sub)}
+section{padding:26px max(16px,4vw)}section.z{background:var(--zone)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button,select,input,textarea{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:4px;min-height:44px;padding:6px 12px}
+button{cursor:pointer;font-weight:500}button:hover:not(:disabled){border-color:var(--blue)}button:disabled{opacity:.45;cursor:default}
+button.main{background:#1240e0;color:#fff;border-color:#1240e0;font-weight:700}
+header button,header select{background:#fff;color:#111;border-color:#fff}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}header :focus-visible{outline-color:#fff}
+textarea{width:100%;min-height:150px;font-size:16px}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border:1px solid var(--line);border-width:1px 0 0 1px;margin-top:16px}
+.cal>*{border:1px solid var(--line);border-width:0 1px 1px 0}
+.wd{text-align:center;font-weight:700;font-size:14px;padding:4px}
+.day{min-height:96px;padding:6px;display:flex;flex-direction:column;gap:3px}
+.day.off{background:var(--zone)}.day b{font-size:18px;line-height:1.2}
+.day .t{font-size:13px;line-height:1.35}.red{color:var(--bad)}
+.day select{width:100%;margin-top:auto;padding:4px;font-weight:700}
+.day select.none{background:var(--badbg);color:var(--bad)}
+.c0{background:var(--c0)!important}.c1{background:var(--c1)!important}.c2{background:var(--c2)!important}.c3{background:var(--c3)!important}.c4{background:var(--c4)!important}.c5{background:var(--c5)!important}
+.day.ng{box-shadow:inset 0 0 0 3px var(--bad)}
+#warn ul,#csvmsg ul{margin:0;padding-left:1.3em}#warn .box{background:var(--badbg);padding:12px 16px;margin-top:14px}
+#warn .ok{margin-top:14px;font-weight:500}
+table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line)}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}td.n{font-size:20px}
+.tag{padding:3px 9px;border-radius:3px;font-weight:700}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:30px}
+.days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin:10px 0}.days button{padding:0}
+[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chips button[aria-pressed=true]{background:#1240e0;color:#fff}
+.scroll{overflow-x:auto}.scroll td,.scroll th{white-space:nowrap;text-align:center}.scroll td:first-child{text-align:left}
+.scroll input{width:9em}.scroll select{padding:4px}
+label.f{display:block;font-weight:500;margin-top:10px}
+#toast{position:fixed;left:16px;right:16px;bottom:16px;margin:auto;width:fit-content;max-width:90vw;background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:4px}#toast:empty{display:none}
+@media(max-width:820px){.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:640px){.cal{display:block;border-width:1px 0 0}.wd,.day.free{display:none}.day{min-height:0;display:grid;grid-template-columns:4.6em minmax(0,1fr) 8.5em;align-items:center;gap:8px;border-width:0 0 1px}.day select{margin:0}}
+</style></head><body>
+<header><div class="in"><h1>当直表自動作成</h1>
+<div class="row"><button id="prev" aria-label="前の月">←</button><select id="month" aria-label="対象年月"></select><button id="next" aria-label="次の月">→</button></div></div></header>
+
+<section><div class="in">
+<div class="row"><button class="main" id="make">自動作成</button><button id="undo">元に戻す</button><button id="unpin">手動変更の固定を外す</button><button id="clear">この月を空にする</button></div>
+<div id="warn" aria-live="polite"></div>
+<div class="cal" id="cal"></div>
+<p class="sub" style="margin-top:10px">枠の担当者を選ぶと手動変更として固定され、もう一度自動作成しても残ります。医師名と勤務不可日の初期値は見本です。</p>
+</div></section>
+
+<section class="z"><div class="in"><h2>当番回数</h2><p class="sub" id="sumnote"></p><table><thead><tr><th>医師</th><th class="n">平日<br>今月</th><th class="n">平日<br>累計</th><th class="n">土曜・祝日<br>今月</th><th class="n">土曜・祝日<br>累計</th></tr></thead><tbody id="sum"></tbody></table></div></section>
+
+<section><div class="in two">
+<div><h2>勤務不可日</h2><p class="sub">医師を選び、入れない日を押します。</p><div class="row chips" id="who"></div><div class="days" id="ngdays"></div><div id="note" class="sub"></div></div>
+<div><h2>GoogleフォームのCSV</h2><p class="sub">必要な列：氏名、対象年月、勤務不可日、希望、自由記述。同じ医師・同じ月の回答は、下の行で置き換えます。</p>
+<label class="f" for="csvfile">ファイルを選ぶ</label><input type="file" id="csvfile" accept=".csv,text/csv" style="width:100%">
+<label class="f" for="csv">または内容を貼り付ける</label><textarea id="csv" spellcheck="false"></textarea>
+<div class="row" style="margin-top:8px"><button id="csvgo" class="main">取り込む</button><button id="csvsample">見本CSVを入れる</button></div><div id="csvmsg" aria-live="polite" style="margin-top:10px"></div></div>
+</div></section>
+
+<section class="z"><div class="in"><h2>医師ごとの設定</h2><p class="sub">「不可」は絶対に割り当てません。「避けたい」は、できるだけ避けます。繰越は、2027年2月より前の回数です。</p><div class="scroll"><table id="docs"></table></div></div></section>
+
+<section><div class="in two">
+<div><h2>連休の配置</h2>
+<p>3日以上の連休では、土曜を含めて1日おきに当番枠を置きます。人数と回数の数え方は土曜当番と同じです。</p><p class="sub">例：土・日・月の3連休は、土曜と月曜に1人ずつ。日曜は祝日でも枠なしです。</p></div>
+<div><h2>祝日</h2><div id="hols"></div><div class="row" style="margin-top:10px"><select id="hday" aria-label="日付"></select><input id="hname" aria-label="祝日の名前" placeholder="例：病院の休日" style="flex:1 1 9em"><button id="hadd">祝日に追加</button></div></div>
+</div></section>
+
+<section class="z"><div class="in"><h2>Googleカレンダーに登録</h2>
+<p id="gwhy"></p>
+<div id="gapp"><label class="f" for="gcid">OAuthクライアントID</label><input id="gcid" style="width:100%;max-width:44em" autocomplete="off" spellcheck="false" placeholder="xxxx.apps.googleusercontent.com">
+<div class="row" style="margin-top:10px"><button id="glogin">Googleでログイン</button><select id="gcal" aria-label="登録先カレンダー" hidden></select><button id="gcheck" class="main" hidden>登録内容を確認</button></div>
+<div id="gout" aria-live="polite" style="margin-top:12px"></div></div>
+<details style="margin-top:14px"><summary>最初に一度だけ行う設定</summary><ol><li>このHTMLをhttpsのURLで公開します。</li><li>Google Cloudでプロジェクトを作り、Google Calendar APIを有効にします。</li><li>OAuth同意画面を設定します。テスト中の場合は、編集者のアカウントをテストユーザーに加えます。</li><li>種類が「ウェブ アプリケーション」のOAuthクライアントIDを作り、「承認済みのリダイレクト URI」に次のURLを登録します。<br><code id="guri" style="overflow-wrap:anywhere"></code></li><li>クライアントIDを上の欄に貼り付けます。クライアント シークレットは使いません。</li></ol></details>
+</div></section>
+
+<section><div class="in"><h2>保存と書き出し</h2><p>入力内容はこのブラウザに自動保存されます。消えることもあるため、作成後は設定と実績をJSONで控えてください。</p>
+<div class="row"><button data-x="json">設定と実績（JSON）</button><button data-x="csv">当番表（CSV）</button><button data-x="ics">カレンダー（.ics）</button></div>
+<div id="out" hidden><label class="f" for="outtext" id="outname"></label><textarea id="outtext" readonly></textarea><div class="row" style="margin-top:8px"><button id="copy">コピー</button><button id="save" hidden>ファイルに保存</button></div></div>
+<label class="f" for="jsonfile">JSONを読み込む</label><input type="file" id="jsonfile" accept=".json,application/json" style="max-width:100%">
+</div></section>
+<div id="toast" role="status"></div>
+
+<script>
+const $=i=>document.getElementById(i),START='2027-02',KEY='toban-v1';
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const K={mon:['月曜 早番','早番','w'],tue:['火曜 遅番','遅番','w'],wed:['水曜 遅番','遅番','w'],thu:['木曜 当直','当直','w'],sat:['土曜 病棟当番','病棟当番','h'],hol:['祝日当番','祝日当番','h']};
+const KS=Object.keys(K),WD='日月火水木金土',p2=n=>String(n).padStart(2,'0');
+/* 日付：UTCの通し番号で計算する */
+const num=s=>{const[y,m,d]=s.split('-').map(Number);return Date.UTC(y,m-1,d)/864e5};
+const str=n=>new Date(n*864e5).toISOString().slice(0,10);
+const dow=s=>new Date(num(s)*864e5).getUTCDay();
+const dim=ym=>{const[y,m]=ym.split('-').map(Number);return new Date(Date.UTC(y,m,0)).getUTCDate()};
+const dates=ym=>Array.from({length:dim(ym)},(_,i)=>ym+'-'+p2(i+1));
+const md=s=>+s.slice(5,7)+'/'+ +s.slice(8)+'（'+WD[dow(s)]+'）';
+const MONTHS=[];for(let y=2027;y<=2031;y++)for(let m=1;m<=12;m++){const k=y+'-'+p2(m);if(k>=START)MONTHS.push(k)}
+/* 日本の祝日（2027年以降の現行法。春分・秋分は計算式） */
+const hc={};
+function jp(y){if(hc[y])return hc[y];const h={},a=(m,d,n)=>h[`${y}-${p2(m)}-${p2(d)}`]=n;
+ const nm=(m,n)=>1+(8-new Date(Date.UTC(y,m-1,1)).getUTCDay())%7+(n-1)*7,q=y-1980,L=Math.floor(q/4);
+ a(1,1,'元日');a(1,nm(1,2),'成人の日');a(2,11,'建国記念の日');a(2,23,'天皇誕生日');a(3,Math.floor(20.8431+.242194*q)-L,'春分の日');a(4,29,'昭和の日');a(5,3,'憲法記念日');a(5,4,'みどりの日');a(5,5,'こどもの日');a(7,nm(7,3),'海の日');a(8,11,'山の日');a(9,nm(9,3),'敬老の日');a(9,Math.floor(23.2488+.242194*q)-L,'秋分の日');a(10,nm(10,2),'スポーツの日');a(11,3,'文化の日');a(11,23,'勤労感謝の日');
+ const base=Object.keys(h);
+ for(const d of base)if(dow(d)===0){let n=num(d)+1;while(h[str(n)])n++;h[str(n)]='振替休日'}
+ for(const d of base){const x=str(num(d)+1);if(base.includes(str(num(d)+2))&&!h[x]&&dow(x)!==0)h[x]='国民の休日'}
+ return hc[y]=h}
+const hol=s=>S.hol.rm[s]?'':S.hol.add[s]||jp(+s.slice(0,4))[s]||'';
+const isOff=s=>!!hol(s)||dow(s)===0||dow(s)===6;
+function run(s){if(!isOff(s))return[];let a=num(s),b=a;while(isOff(str(a-1)))a--;while(isOff(str(b+1)))b++;return Array.from({length:b-a+1},(_,i)=>str(a+i))}
+/* 3日以上の連休は、土曜を起点に1日おきに枠を置く（土曜がなければ初日から） */
+function slot(s){const r=run(s);if(r.length>=3){const a=Math.max(0,r.findIndex(x=>dow(x)===6));if((r.indexOf(s)-a)%2)return'';return dow(s)===6&&!hol(s)?'sat':'hol'}
+ return hol(s)?'hol':['','mon','tue','wed','thu','','sat'][dow(s)]}
+
+/* 状態 */
+const newMonth=()=>({ng:{},avoid:{},note:{},asg:{},pin:{}});
+const fresh=()=>({v:1,docs:[...'ABCDEF'].map((c,i)=>({id:'d'+i,name:'医師'+c,ng:i?[]:['thu'],avoid:[],bw:0,bh:0})),months:{},hol:{add:{},rm:{}},cur:START});
+function clean(o){if(!o||o.v!==1||!Array.isArray(o.docs)||o.docs.length!==6)throw Error('このアプリのJSONではありません');
+ const f=fresh(),ks=a=>Array.isArray(a)?KS.filter(k=>a.includes(k)):[],n=x=>Math.min(999,Math.max(0,Math.floor(+x)||0)),D=s=>/^\d{4}-\d\d-\d\d$/.test(s)&&str(num(s))===s,ob=x=>x&&typeof x==='object'?x:{};
+ f.docs=f.docs.map((d,i)=>{const x=ob(o.docs[i]);return{id:d.id,name:String(x.name||d.name).slice(0,30),ng:ks(x.ng),avoid:ks(x.avoid),bw:n(x.bw),bh:n(x.bh)}});
+ const ids=f.docs.map(d=>d.id);
+ for(const[k,v]of Object.entries(ob(o.months)))if(MONTHS.includes(k)){const m=f.months[k]=newMonth(),x=ob(v),here=s=>D(s)&&s.startsWith(k);
+  for(const i of ids){if(Array.isArray(ob(x.ng)[i]))m.ng[i]=[...new Set(x.ng[i].filter(here))].sort();if(ob(x.avoid)[i])m.avoid[i]=ks(x.avoid[i]);if(ob(x.note)[i])m.note[i]=String(x.note[i]).slice(0,500)}
+  for(const[s,a]of Object.entries(ob(x.asg)))if(here(s)&&Array.isArray(a)&&K[a[0]]&&ids.includes(a[1])){m.asg[s]=[a[0],a[1]];if(ob(x.pin)[s])m.pin[s]=1}}
+ for(const[s,v]of Object.entries(ob(ob(o.hol).add)))if(D(s))f.hol.add[s]=String(v).slice(0,30);for(const s in ob(ob(o.hol).rm))if(D(s))f.hol.rm[s]=1;
+ f.cur=MONTHS.includes(o.cur)?o.cur:START;return f}
+let S=fresh(),hist=[],sel='d0',exp=null;
+const M=(k=S.cur)=>S.months[k]||(S.months[k]=newMonth());
+const doc=i=>S.docs.find(d=>d.id===i);
+const who=s=>{const a=S.months[s.slice(0,7)]?.asg[s];return a&&a[0]===slot(s)?a[1]:null};
+const slots=ym=>dates(ym).filter(slot);
+const blocked=(id,s)=>doc(id).ng.includes(slot(s))?'入れない枠':S.months[s.slice(0,7)]?.ng[id]?.includes(s)?'勤務不可日':'';
+const prior=(id,ym)=>{const c={w:doc(id).bw,h:doc(id).bh};for(const k in S.months)if(k<ym)for(const s of slots(k))if(who(s)===id)c[K[slot(s)][2]]++;return c};
+const count=(id,ym)=>{const c={w:0,h:0};for(const s of slots(ym))if(who(s)===id)c[K[slot(s)][2]]++;return c};
+
+/* 自動作成：違反しない候補だけで焼きなまし。優先順は 月内均等 > 累計 > 間隔 > 希望 */
+function solve(ym){const m=M(ym),all=slots(ym),N=S.docs.length,ix=id=>S.docs.findIndex(d=>d.id===id);
+ const cand=all.map(s=>m.pin[s]&&who(s)?[ix(who(s))]:S.docs.map((_,i)=>i).filter(i=>!blocked(S.docs[i].id,s)));
+ const use=all.map((_,i)=>i).filter(i=>cand[i].length),V=use.map(i=>all[i]),C=use.map(i=>cand[i]);
+ const cat=V.map(s=>K[slot(s)][2]==='w'?0:1),day=V.map(num),pr=S.docs.map(d=>{const p=prior(d.id,ym);return[p.w,p.h]});
+ const av=V.map(s=>S.docs.map(d=>d.avoid.includes(slot(s))||(m.avoid[d.id]||[]).includes(slot(s))?1:0));
+ /* 月の前後7日の確定済み当番 */
+ const ed=[];const a0=num(ym+'-01'),b0=a0+dim(ym)-1;for(let j=1;j<=7;j++)for(const n of[a0-j,b0+j]){const w=who(str(n));if(w)ed.push([n,ix(w)])}
+ function cost(x){let c=0;const n=[new Array(N).fill(0),new Array(N).fill(0)];
+  for(let i=0;i<x.length;i++){n[cat[i]][x[i]]++;c+=av[i][x[i]]*10;
+   for(let j=i+1;j<x.length;j++){const g=day[j]-day[i];if(g>=7)break;if(x[i]===x[j])c+=(7-g)*15}
+   for(const[d,w]of ed)if(w===x[i]){const g=Math.abs(d-day[i]);if(g<7)c+=(7-g)*15}}
+  for(let k=0;k<2;k++)for(let d=0;d<N;d++)c+=1e4*n[k][d]**2+300*(pr[d][k]+n[k][d])**2;return c}
+ let seed=num(ym+'-01');const rnd=()=>{seed=seed*1664525+1013904223>>>0;return seed/4294967296},pick=a=>a[Math.floor(rnd()*a.length)];
+ let best=null,bc=Infinity;
+ if(V.length)for(let t=0;t<6;t++){let x=C.map(pick),c=cost(x),T=3e4;for(let k=0;k<9000;k++){T*=.9988;const y=x.slice(),i=Math.floor(rnd()*x.length),u=rnd();
+   /* 2人の担当をまとめて入れ替える手。1枠ずつの変更では抜け出せない配置を避ける */
+   if(u<.15){const p=x[i],q=Math.floor(rnd()*N);if(p===q)continue;for(let j=0;j<x.length;j++)if(cat[j]===cat[i]){if(x[j]===p&&C[j].includes(q))y[j]=q;else if(x[j]===q&&C[j].includes(p))y[j]=p}}
+   else if(u<.55)y[i]=pick(C[i]);else{const j=Math.floor(rnd()*x.length);if(!C[i].includes(x[j])||!C[j].includes(x[i]))continue;y[i]=x[j];y[j]=x[i]}
+   const e=cost(y);if(e<=c||rnd()<Math.exp((c-e)/T)){x=y;c=e;if(c<bc){bc=c;best=x}}}}
+ const pin=m.pin;m.asg={};m.pin={};V.forEach((s,i)=>{m.asg[s]=[slot(s),S.docs[best[i]].id];if(pin[s])m.pin[s]=1})}
+
+function check(ym){const e=[],bad={},ad=(s,t)=>{e.push(md(s)+' '+t);bad[s]=1},done=slots(ym).some(who);if(!done)return{e,bad,done};
+ for(const s of slots(ym)){const w=who(s);
+  if(!w){ad(s,K[slot(s)][1]+'が空欄です。'+(S.docs.every(d=>blocked(d.id,s))?'条件を満たす医師がいません。':''));continue}
+  const b=blocked(w,s);if(b)ad(s,doc(w).name+'の'+b+'です。');}
+ const c=S.docs.map(d=>count(d.id,ym));for(const[k,n]of[['w','平日当番'],['h','土曜・祝日当番']]){const v=c.map(x=>x[k]),g=Math.max(...v)-Math.min(...v);if(g>1)e.push(n+'の今月の差が'+g+'回あります。')}
+ return{e,bad,done}}
+
+/* CSV */
+function csvRows(t){const o=[];let r=[],f='',q=false;t=t.replace(/^\ufeff/,'');for(let i=0;i<t.length;i++){const c=t[i];if(q){if(c==='"'){if(t[i+1]==='"'){f+=c;i++}else q=false}else f+=c}else if(c==='"'&&!f)q=true;else if(c===','){r.push(f);f=''}else if(c==='\n'||c==='\r'){if(c==='\r'&&t[i+1]==='\n')i++;r.push(f);o.push(r);r=[];f=''}else f+=c}
+ if(f||r.length){r.push(f);o.push(r)}return o.filter(r=>r.some(x=>x.trim()))}
+const nk=s=>String(s||'').normalize('NFKC').trim();
+function parseDays(t,ym){const ok=[],ng=[],Y=ym.slice(0,4),mo=ym.slice(5),one=x=>{let m,s;if(m=x.match(/^(\d{4})[\/\-.年](\d{1,2})[\/\-.月](\d{1,2})日?$/))s=[m[1],m[2],m[3]];else if(m=x.match(/^(\d{1,2})[\/月](\d{1,2})日?$/))s=[Y,m[1],m[2]];else if(m=x.match(/^(\d{1,2})日?$/))s=[Y,mo,m[1]];else return null;const d=`${s[0]}-${p2(+s[1])}-${p2(+s[2])}`;return d.startsWith(ym)&&str(num(d))===d?d:null};
+ for(const w of nk(t).replace(/\([日月火水木金土](曜日?)?\)/g,'').replace(/\s*[~〜]\s*/g,'~').split(/[,、;\s]+/).filter(Boolean)){if(/^(特に)?(なし|無し|ありません)。?$/.test(w))continue;const a=w.split('~').map(one);if(a.length>2||a.some(x=>!x)||a[1]&&a[1]<a[0]){ng.push(w);continue}for(let n=num(a[0]);n<=num(a[1]||a[0]);n++)ok.push(str(n))}
+ return{ok:[...new Set(ok)].sort(),ng}}
+function parseWish(t){const ks=new Set,un=[];let carry=[];const map=[[/早番/,['mon']],[/遅番/,['tue','wed']],[/当直/,['thu']],[/病棟/,['sat']],[/祝日/,['hol']]],wd=[['月曜','mon'],['火曜','tue'],['水曜','wed'],['木曜','thu'],['土曜','sat']];
+ for(const c of nk(t).split(/[、,。;\n]+/).map(x=>x.trim()).filter(x=>x&&!/^(特に)?(なし|無し|ありません)$/.test(x))){let f=wd.filter(x=>c.includes(x[0])).map(x=>x[1]);if(!f.length)f=map.filter(x=>x[0].test(c)).flatMap(x=>x[1]);else if(/祝日/.test(c))f.push('hol');
+  if(f.length&&/(避け|減ら|少な|苦手|入りたくない|できれば不可)/.test(c)&&!/避けなくて/.test(c)){[...carry,...f].forEach(k=>ks.add(k));carry=[]}else if(f.length&&/^(月曜|火曜|水曜|木曜|土曜|日|の|早番|遅番|当直|病棟|当番|祝日|と|や)+$/.test(c))carry.push(...f);else un.push(c)}
+ if(carry.length)un.push('枠名だけの記入');return{ks:KS.filter(k=>ks.has(k)),un}}
+function importCsv(t){const r=csvRows(t),h=(r.shift()||[]).map(nk),find=f=>h.map((x,i)=>f(x)?i:-1).filter(i=>i>=0),iN=find(x=>/氏名|名前/.test(x))[0],iM=find(x=>/対象(年)?月/.test(x))[0],iD=find(x=>/不可/.test(x)),iW=find(x=>/希望/.test(x)&&!/不可/.test(x)),iF=find(x=>/自由|備考/.test(x));
+ const msg=[],got={};if(iN===undefined||iM===undefined||!iD.length)return{msg:['見出しに「氏名」「対象年月」「勤務不可日」の列が見つかりません。何も取り込んでいません。'],n:0,got};
+ let n=0;r.forEach((x,i)=>{const L=i+2+'行目：',name=nk(x[iN]).replace(/\s/g,''),d=S.docs.filter(d=>nk(d.name).replace(/\s/g,'')===name);if(d.length!==1){msg.push(L+`「${nk(x[iN])}」に一致する医師${d.length?'が複数います':'がいません'}。この行は取り込んでいません。`);return}
+  const q=nk(x[iM]).match(/^(\d{4})[\/\-.年](\d{1,2})(月|[\/\-.月]\d{1,2}日?)?$/),ym=q&&q[1]+'-'+p2(+q[2]);if(!ym||!MONTHS.includes(ym)){msg.push(L+`対象年月「${nk(x[iM])}」は使えません。この行は取り込んでいません。`);return}
+  const a=parseDays(iD.map(j=>x[j]||'').join('\n'),ym),w=parseWish(iW.map(j=>x[j]||'').join('。')),m=M(ym),id=d[0].id;
+  m.ng[id]=a.ok;m.avoid[id]=w.ks;m.note[id]=[...iW,...iF].map(j=>nk(x[j])).filter(Boolean).join(' / ').slice(0,500);
+  if(a.ng.length)msg.push(L+d[0].name+'の勤務不可日のうち「'+a.ng.join('、')+'」を日付として読めないか、対象月の外です。確認してください。');if(w.un.length)msg.push(L+d[0].name+'の希望「'+w.un.join('、')+'」は自動反映できません。');n++;got[ym]=(got[ym]||new Set).add(id)});return{msg,n,got}}
+function sampleCsv(ym){const[y,m]=ym.split('-'),D=a=>a.map(d=>`${y}/${m}/${p2(d)}`).join(', '),q=[[5,12],[1,2,3],[13,18],[8,20],[24,25],[6,17]],w=['','早番は避けたい','','遅番は避けたい','','土曜は避けたい'];
+ return'タイムスタンプ,氏名,対象年月,勤務不可日,希望,自由記述\n'+S.docs.map((d,i)=>[`${ym}-01`,`"${d.name.replace(/"/g,'""')}"`,`${y}年${+m}月`,`"${D(q[i])}"`,w[i],''].join()).join('\n')}
+
+/* 画面 */
+function render(){const f=document.activeElement?.id,ym=S.cur,m=M(ym),z=check(ym),i=MONTHS.indexOf(ym),lab=k=>k.slice(0,4)+'年'+ +k.slice(5)+'月';
+ $('month').innerHTML=MONTHS.map(k=>`<option value="${k}" ${k===ym?'selected':''}>${lab(k)}</option>`).join('');$('prev').disabled=!i;$('next').disabled=i===MONTHS.length-1;$('undo').disabled=!hist.length;$('unpin').disabled=!Object.keys(m.pin).length;$('clear').disabled=!Object.keys(m.asg).length;
+ const pm=MONTHS[i-1],gap=pm&&!slots(pm).some(who);
+ $('warn').innerHTML=(z.done?z.e.length?`<div class="box"><b>確認が必要：${z.e.length}件</b><ul>${z.e.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`:'<p class="ok">条件違反と空欄はありません。</p>':'<p class="ok">この月はまだ作成していません。</p>')+(gap?`<p class="sub">${lab(pm)}が未作成のため、その月の回数は累計に入っていません。</p>`:'');
+ const pad=dow(ym+'-01');
+ $('cal').innerHTML=[...WD].map(w=>`<div class="wd">${w}</div>`).join('')+'<div class="day free"></div>'.repeat(pad)+dates(ym).map(s=>{const k=slot(s),h=hol(s),w=who(s),r=run(s),t=r.length>=3?`<span>${k?'':'枠なし・'}連休${r.indexOf(s)+1}日目</span>`:'';
+  return`<div class="day ${k||h?'':'free'} ${isOff(s)?'off':''} ${z.bad[s]?'ng':''}"><b class="${h||dow(s)===0?'red':''}">${+s.slice(8)}<small> ${WD[dow(s)]}</small></b><div class="t">${h?`<span class="red">${esc(h)}</span><br>`:''}${k?K[k][1]+(t?'<br>':''):''}${t}${m.pin[s]&&w?'<br>固定':''}</div>${k?`<select id="s${s}" data-s="${s}" aria-label="${md(s)} ${K[k][1]}" class="${w?'c'+w[1]:z.done?'none':''}"><option value="">空欄</option>${S.docs.map(d=>`<option value="${d.id}" ${d.id===w?'selected':''}>${esc(d.name)}${blocked(d.id,s)?'（不可）':''}</option>`).join('')}</select>`:''}</div>`}).join('')+'<div class="day free"></div>'.repeat((7-(pad+dim(ym))%7)%7);
+ $('sumnote').textContent=lab(ym)+'と、2027年2月からこの月までの累計（繰越を含む）';
+ $('sum').innerHTML=S.docs.map((d,i)=>{const c=count(d.id,ym),p=prior(d.id,ym);return`<tr><td><span class="tag c${i}">${esc(d.name)}</span></td><td class="n">${c.w}</td><td class="n">${p.w+c.w}</td><td class="n">${c.h}</td><td class="n">${p.h+c.h}</td></tr>`}).join('');
+ $('who').innerHTML=S.docs.map(d=>`<button id="w${d.id}" data-w="${d.id}" aria-pressed="${d.id===sel}">${esc(d.name)}</button>`).join('');
+ $('ngdays').innerHTML='<span></span>'.repeat(pad)+dates(ym).map(s=>`<button id="n${s}" data-n="${s}" aria-label="${md(s)}" aria-pressed="${!!m.ng[sel]?.includes(s)}">${+s.slice(8)}</button>`).join('');
+ const av=m.avoid[sel]||[];$('note').textContent=(av.length?'この月に避けたい枠：'+av.map(k=>K[k][0]).join('、')+'。':'')+(m.note[sel]?'フォームの記入：'+m.note[sel]:'');
+ $('docs').innerHTML=`<thead><tr><th>氏名</th>${KS.map(k=>`<th>${K[k][0]}</th>`).join('')}<th>平日の繰越</th><th>土曜・祝日の繰越</th></tr></thead><tbody>`+S.docs.map(d=>`<tr><td><input id="nm${d.id}" data-nm="${d.id}" maxlength="30" aria-label="氏名" value="${esc(d.name)}"></td>${KS.map(k=>`<td><select id="k${d.id}${k}" data-k="${d.id},${k}" aria-label="${esc(d.name)} ${K[k][0]}"><option value="">可</option><option value="avoid" ${d.avoid.includes(k)?'selected':''}>避けたい</option><option value="ng" ${d.ng.includes(k)?'selected':''}>不可</option></select></td>`).join('')}${['bw','bh'].map(b=>`<td><input style="width:5.5em" type="number" min="0" max="999" id="${b}${d.id}" data-b="${d.id},${b}" aria-label="${esc(d.name)} ${b==='bw'?'平日':'土曜・祝日'}の繰越" value="${d[b]}"></td>`).join('')}</tr>`).join('')+'</tbody>';
+ const H=dates(ym).filter(s=>hol(s)||S.hol.rm[s]);$('hols').innerHTML=H.length?H.map(s=>`<div class="row" style="justify-content:space-between;border-bottom:1px solid var(--line);padding:6px 0"><span>${md(s)} ${S.hol.rm[s]?'<s>'+esc(jp(+s.slice(0,4))[s]||'祝日')+'</s>':esc(hol(s))}</span><button id="h${s}" data-h="${s}">${S.hol.rm[s]?'祝日に戻す':'祝日から外す'}</button></div>`).join(''):'<p class="sub">この月に祝日はありません。</p>';
+ const hv=$('hday').value;$('hday').innerHTML=dates(ym).filter(s=>!hol(s)).map(s=>`<option value="${s}">${md(s)}</option>`).join('');if([...$('hday').options].some(o=>o.value===hv))$('hday').value=hv;
+ if(f&&$(f)&&document.activeElement?.id!==f)$(f).focus()}
+let tt;const toast=t=>{$('toast').textContent=t;clearTimeout(tt);tt=setTimeout(()=>$('toast').textContent='',4500)};
+function store(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch{toast('ブラウザに保存できません。JSONで控えてください。')}}
+function act(fn){const b=JSON.stringify(S);fn();if(JSON.stringify(S)!==b){hist.push(b);if(hist.length>50)hist.shift()}store();$('out').hidden=true;if(!busy)say('');render()}
+const go=k=>{S.cur=k;store();$('out').hidden=true;if(!busy)say('');render()};
+$('month').onchange=e=>go(e.target.value);$('prev').onclick=()=>go(MONTHS[MONTHS.indexOf(S.cur)-1]);$('next').onclick=()=>go(MONTHS[MONTHS.indexOf(S.cur)+1]);
+$('make').onclick=()=>{act(()=>solve(S.cur));toast('自動作成しました。')};
+$('undo').onclick=()=>{const c=S.cur;S=JSON.parse(hist.pop());S.cur=c;store();$('out').hidden=true;if(!busy)say('');render()};
+$('unpin').onclick=()=>act(()=>{M().pin={}});$('clear').onclick=()=>act(()=>{M().asg={};M().pin={}});
+$('cal').onchange=e=>{const s=e.target.dataset.s;if(s)act(()=>{const m=M();if(e.target.value){m.asg[s]=[slot(s),e.target.value];m.pin[s]=1}else{delete m.asg[s];delete m.pin[s]}})};
+$('who').onclick=e=>{const w=e.target.dataset.w;if(w){sel=w;render()}};
+$('ngdays').onclick=e=>{const s=e.target.dataset.n;if(s)act(()=>{const m=M(),a=m.ng[sel]||[];m.ng[sel]=a.includes(s)?a.filter(x=>x!==s):[...a,s].sort()})};
+$('docs').onchange=e=>{const t=e.target,d=t.dataset;act(()=>{if(d.nm){const v=t.value.trim();if(!v)toast('氏名は空にできません。');else if(S.docs.some(x=>x.id!==d.nm&&x.name===v))toast('同じ氏名の医師がいます。');else doc(d.nm).name=v}
+ if(d.k){const[i,k]=d.k.split(','),x=doc(i);x.ng=x.ng.filter(y=>y!==k);x.avoid=x.avoid.filter(y=>y!==k);if(t.value)x[t.value].push(k)}
+ if(d.b){const[i,b]=d.b.split(',');doc(i)[b]=Math.min(999,Math.max(0,Math.floor(+t.value)||0))}})};
+$('hols').onclick=e=>{const s=e.target.dataset.h;if(s)act(()=>{if(S.hol.rm[s])delete S.hol.rm[s];else if(S.hol.add[s])delete S.hol.add[s];else S.hol.rm[s]=1})};
+$('hadd').onclick=()=>{const s=$('hday').value;act(()=>{delete S.hol.rm[s];if(!jp(+s.slice(0,4))[s])S.hol.add[s]=$('hname').value.trim()||'追加した祝日'});$('hname').value=''};
+$('csvsample').onclick=()=>{$('csv').value=sampleCsv(S.cur)};$('csvfile').onchange=async e=>{const f=e.target.files[0];if(f)$('csv').value=await f.text();e.target.value='';if(f)toast('内容を確認して「取り込む」を押してください。')};
+$('csvgo').onclick=()=>{let r;act(()=>{r=importCsv($('csv').value)});const miss=Object.entries(r.got).flatMap(([k,g])=>{const x=S.docs.filter(d=>!g.has(d.id));return x.length?[k.slice(0,4)+'年'+ +k.slice(5)+'月分の回答がない医師：'+x.map(d=>d.name).join('、')]:[]}),a=[...r.msg,...miss];$('csvmsg').innerHTML=`<b>${r.n}件を取り込みました。</b>${r.n?'自動作成を押すと当番表に反映されます。':''}${a.length?`<ul>${a.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}`};
+/* 書き出し */
+const fold=l=>{let o='',n=0;for(const c of l){const b=new TextEncoder().encode(c).length;if(n+b>73){o+='\r\n ';n=1}o+=c;n+=b}return o};
+function output(x){const ym=S.cur,L=slots(ym);if(x==='json')return['toban-'+ym+'.json',JSON.stringify(S,null,1)];
+ if(x==='csv')return['toban-'+ym+'.csv','日付,曜日,枠,担当\r\n'+L.map(s=>{let n=who(s)?doc(who(s)).name:'';if(/^[=+\-@]/.test(n))n="'"+n;return[s,WD[dow(s)],K[slot(s)][1],`"${n.replace(/"/g,'""')}"`].join()}).join('\r\n')];
+ const t=new Date().toISOString().replace(/[-:]|\.\d+/g,''),c=s=>s.replace(/[\\;,]/g,'\\$&').replace(/\n/g,'\\n');
+ return['toban-'+ym+'.ics',['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//toban//JP','CALSCALE:GREGORIAN',...L.filter(who).flatMap(s=>['BEGIN:VEVENT','UID:toban-'+s+'@toban.invalid','DTSTAMP:'+t,'DTSTART;VALUE=DATE:'+s.replace(/-/g,''),'DTEND;VALUE=DATE:'+str(num(s)+1).replace(/-/g,''),'SUMMARY:'+c(K[slot(s)][1]+' '+doc(who(s)).name),'END:VEVENT']),'END:VCALENDAR'].map(fold).join('\r\n')+'\r\n']}
+let dl=null;const framed=!!window.claude?.use;
+if(framed)window.claude.use('downloads').then(d=>{dl=d;$('save').hidden=!d}).catch(()=>{});else $('save').hidden=false;
+document.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{exp=output(b.dataset.x);$('outname').textContent=exp[0];$('outtext').value=exp[1];$('out').hidden=false});
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(exp[1]);toast('コピーしました。')}catch{$('outtext').select();toast('コピーできません。選択した文字を手動でコピーしてください。')}};
+$('save').onclick=async()=>{const data=(exp[0].endsWith('.csv')?'\ufeff':'')+exp[1];try{if(dl)await dl.save({filename:exp[0],data});else{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data]));a.download=exp[0];a.click();setTimeout(()=>URL.revokeObjectURL(a.href),9e3)}}catch{toast('保存されませんでした。コピーもご利用ください。')}};
+$('jsonfile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const n=clean(JSON.parse(await f.text()));act(()=>{S=n});toast('JSONを読み込みました。')}catch{toast('このアプリのJSONとして読めません。変更していません。')}};
+/* Googleカレンダー：外部スクリプトを使わず、OAuthの画面遷移とREST APIだけで登録する。トークンは保存しない */
+const GK='toban-gcid',GA='https://www.googleapis.com/calendar/v3/',GS='https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly';
+const guri=location.origin+location.pathname,gok=!framed&&(location.protocol==='https:'||location.hostname==='localhost');let tok='',busy=false;
+const say=h=>$('gout').innerHTML=h;
+async function api(path,o={},n=0){const r=await fetch(GA+path,{method:o.method||'GET',headers:{Authorization:'Bearer '+tok,...(o.body?{'Content-Type':'application/json'}:{})},body:o.body?JSON.stringify(o.body):undefined});
+ if(r.ok)return r.status===204?null:r.json();
+ const e=await r.json().catch(()=>({})),why=e.error?.errors?.[0]?.reason||'';
+ if((r.status===429||/rateLimit/i.test(why))&&n<4){await new Promise(f=>setTimeout(f,1000*2**n));return api(path,o,n+1)}
+ if(o.method==='DELETE'&&(r.status===404||r.status===410))return null;
+ if(r.status===401){tok='';gview();throw Error('ログインの期限が切れました。もう一度ログインしてください。')}
+ throw Error('Googleからエラーが返りました（'+r.status+'）。'+(e.error?.message||''))}
+async function pages(path){const a=[];let t='';do{const j=await api(path+(t?'&pageToken='+encodeURIComponent(t):''));a.push(...(j.items||[]));t=j.nextPageToken}while(t);return a}
+function gview(){for(const i of['gcal','gcheck'])$(i).hidden=!tok;$('glogin').textContent=tok?'別のアカウントでログイン':'Googleでログイン'}
+/* この月にこのアプリが登録した予定だけを対象に、差分を求める */
+async function gplan(cal,ym){const old=await pages(`calendars/${encodeURIComponent(cal)}/events?maxResults=250&showDeleted=false&privateExtendedProperty=${encodeURIComponent('tobanMonth='+ym)}`),by={},P={ym,cal,add:[],mod:[],del:[],same:0};
+ for(const e of old){const d=e.extendedProperties?.private?.tobanDate;if(d&&!by[d])by[d]=e;else P.del.push(e)}
+ for(const s of slots(ym)){const w=who(s);if(!w)continue;const b={summary:K[slot(s)][1]+' '+doc(w).name,start:{date:s},end:{date:str(num(s)+1)},transparency:'transparent',reminders:{useDefault:false},extendedProperties:{private:{tobanMonth:ym,tobanDate:s}}},e=by[s];delete by[s];
+  if(!e)P.add.push(b);else if(e.summary!==b.summary||e.start?.date!==b.start.date||e.end?.date!==b.end.date)P.mod.push([e,b]);else P.same++}
+ P.del.push(...Object.values(by));return P}
+async function gjob(f){if(busy)return;busy=true;for(const i of['gcheck','glogin','gcal'])$(i).disabled=true;try{await f()}catch(e){say(`<p class="red">${esc(e instanceof TypeError?'Googleに接続できませんでした。':e.message)}</p>`)}finally{busy=false;for(const i of['gcheck','glogin','gcal'])$(i).disabled=false}}
+$('gcid').onchange=()=>{try{localStorage.setItem(GK,$('gcid').value.trim())}catch{}};
+$('glogin').onclick=()=>{const id=$('gcid').value.trim();if(!/^[\w-]+\.apps\.googleusercontent\.com$/.test(id)){say('<p class="red">クライアントIDは「.apps.googleusercontent.com」で終わる文字列です。</p>');return}
+ const st=[...crypto.getRandomValues(new Uint8Array(16))].map(x=>x.toString(16).padStart(2,'0')).join('');try{localStorage.setItem(GK,id);sessionStorage.setItem('toban-st',st)}catch{say('<p class="red">ブラウザの保存機能が使えないため、ログインできません。</p>');return}
+ location.href='https://accounts.google.com/o/oauth2/v2/auth?'+new URLSearchParams({client_id:id,redirect_uri:guri,response_type:'token',scope:GS,state:st,prompt:'select_account'})};
+$('gcal').onchange=()=>say('');
+$('gcheck').onclick=()=>gjob(async()=>{const o=$('gcal').selectedOptions[0];if(!o){say('<p class="red">書き込めるカレンダーがありません。</p>');return}
+ const ym=S.cur;if(!slots(ym).some(who)){say('<p class="red">この月の当番表がまだありません。</p>');return}
+ say('<p>確認しています。</p>');const P=await gplan(o.value,ym),n=P.add.length+P.mod.length+P.del.length,z=check(ym).e,L=(t,a)=>a.length?`<li>${t}：${a.length}件</li>`:'';
+ say(`<p><b>${esc(o.textContent)}</b>の${ym.slice(0,4)}年${+ym.slice(5)}月分</p><ul>${L('追加',P.add)}${L('変更',P.mod)}${L('削除',P.del)}<li>変更なし：${P.same}件</li></ul>${z.length?`<p class="red">当番表に確認が必要な点が${z.length}件あります。空欄は登録されません。</p>`:''}${n?'<p>このアプリで登録した予定だけを変更します。</p><button class="main" id="gdo">この内容で登録</button>':'<p>カレンダーは最新です。</p>'}`);
+ if(n)$('gdo').onclick=()=>gjob(async()=>{const base='calendars/'+encodeURIComponent(P.cal)+'/events';let k=0;const Q=[...P.add.map(b=>[base,{method:'POST',body:b}]),...P.mod.map(([e,b])=>[base+'/'+encodeURIComponent(e.id),{method:'PATCH',body:b}]),...P.del.map(e=>[base+'/'+encodeURIComponent(e.id),{method:'DELETE'}])];
+  try{for(const[p,b]of Q){say(`<p>登録しています（${k}/${n}）。このページを閉じないでください。</p>`);await api(p,b);k++}}catch(e){throw Error(`${n}件中${k}件で止まりました。${e instanceof TypeError?'Googleに接続できませんでした。':e.message} もう一度「登録内容を確認」を押すと、残りだけを登録できます。`)}
+  say(`<p><b>${n}件をカレンダーに反映しました。</b></p>`)})});
+function gstart(){$('guri').textContent=gok?guri:'（公開後のURLで開くと、ここに表示されます）';$('gapp').hidden=!gok;$('gwhy').textContent=gok?'表示中の月の当番を、終日の予定として登録します。':'ここではGoogleにログインできません。httpsで公開したURLを開くと使えます。それまでは、下のカレンダー（.ics）をご利用ください。';if(!gok)return;
+ try{$('gcid').value=localStorage.getItem(GK)||''}catch{}
+ const h=new URLSearchParams(location.hash.slice(1));if(!h.has('state'))return;history.replaceState(null,'',guri);let st='';try{st=sessionStorage.getItem('toban-st');sessionStorage.removeItem('toban-st')}catch{}
+ if(!st||h.get('state')!==st){say('<p class="red">ログインを確認できませんでした。もう一度お試しください。</p>');return}
+ if(!h.get('access_token')){say('<p class="red">ログインが完了しませんでした。</p>');return}
+ const sc=(h.get('scope')||'').split(' ');if(!GS.split(' ').every(x=>sc.includes(x))){say('<p class="red">カレンダーの権限がすべて許可されていません。もう一度ログインし、すべてにチェックを入れてください。</p>');return}
+ tok=h.get('access_token');gview();gjob(async()=>{const c=(await pages('users/me/calendarList?minAccessRole=writer&maxResults=250')).sort((a,b)=>!!a.primary-!!b.primary);$('gcal').innerHTML=c.map(x=>`<option value="${esc(x.id)}">${esc(x.summaryOverride||x.summary||x.id)}${x.primary?'（個人用）':''}</option>`).join('');say('<p>ログインしました。登録先のカレンダーを選んでください。</p>')})}
+/* 起動 */
+let raw=null;try{raw=localStorage.getItem(KEY)}catch{}
+try{if(raw)S=clean(JSON.parse(raw))}catch{raw=null}
+if(!raw){importCsv(sampleCsv(START));solve(START)}
+render();gstart();
+</script></body></html>
